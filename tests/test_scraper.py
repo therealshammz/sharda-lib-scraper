@@ -1,10 +1,11 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import requests
 
-from scraper import download_pdf, get_pdf_links
+from scraper import download_pdf, get_pdf_links, main
 
 
 class FakeResponse:
@@ -67,6 +68,28 @@ class ScraperTests(unittest.TestCase):
             self.assertFalse(succeeded)
             self.assertFalse(destination.exists())
             self.assertEqual(list(Path(directory).iterdir()), [])
+
+    def test_cli_previews_without_creating_output_or_downloading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            page = Path(directory) / "page.html"
+            page.write_text(
+                '<a href="https://library.example.edu/paper.pdf">paper</a>',
+                encoding="utf-8",
+            )
+            output = Path(directory) / "downloads"
+
+            with patch(
+                "sys.argv",
+                ["scraper.py", "--file", str(page), "--out", str(output)],
+            ), patch("scraper.download_pdf") as download, patch("builtins.print") as print_output:
+                main()
+
+            download.assert_not_called()
+            self.assertFalse(output.exists())
+            self.assertIn(
+                "Preview only",
+                " ".join(str(call) for call in print_output.call_args_list),
+            )
 
 
 if __name__ == "__main__":

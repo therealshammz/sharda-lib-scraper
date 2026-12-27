@@ -92,10 +92,13 @@ def main():
     group.add_argument("--file", help="Path to locally saved HTML file")
     parser.add_argument("--out", default="pdfs", help="Output directory (default: ./pdfs)")
     parser.add_argument("--delay", type=float, default=0.5, help="Delay between downloads in seconds")
+    parser.add_argument("--apply", action="store_true", help="Download the previewed PDF files")
     args = parser.parse_args()
 
+    if args.delay < 0:
+        parser.error("--delay must be zero or greater")
+
     out_dir = Path(args.out)
-    out_dir.mkdir(parents=True, exist_ok=True)
 
     session = requests.Session()
     session.headers.update({"User-Agent": "Mozilla/5.0 (compatible; PDF-scraper)"})
@@ -125,7 +128,15 @@ def main():
         print("No PDFs found. Check the URL or HTML file.")
         return
 
+    for i, (url, filename) in enumerate(links, 1):
+        print(f"[{i}/{len(links)}] {filename} <- {url}")
+
+    if not args.apply:
+        print("\nPreview only. Pass --apply to download these files.")
+        return
+
     # --- Download ---
+    out_dir.mkdir(parents=True, exist_ok=True)
     ok, fail = 0, 0
     for i, (url, filename) in enumerate(links, 1):
         dest = out_dir / filename
