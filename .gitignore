@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+pdfs/
+organized/
+papers/
+*.part
+*.zip
+files.txt
+dry-run.txt
