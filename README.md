@@ -1,8 +1,20 @@
-# Sharda Library Paper Scraper
+# Sharda CSE Question Paper Scraper
 
-A local command-line tool for collecting, organizing, and indexing Sharda University question papers. Run downloads only from a network that already provides authorized access to the library; this tool does not work around campus restrictions or automate sign-in.
+A CSE-focused tool and paper catalog for Sharda University students. The repository includes a preview-first scraper, an organizer, a searchable HTML catalog, and downloadable papers.
 
-The public [catalog](catalog/index.html) lists metadata and archive paths. The PDF collection is distributed separately from the source repository through [GitHub Releases](https://github.com/therealshammz/sharda-lib-scraper/releases).
+## Find and download papers
+
+1. [Download the latest paper archive (ZIP)](https://github.com/therealshammz/sharda-lib-scraper/releases/latest/download/sharda-question-papers.zip) and extract it.
+2. Open `Computer Science Engineering/` and choose the year folder for CSE papers.
+3. Download and open the [HTML catalog](catalog/index.html) locally to search by department, course code, or year, or browse the [CSV index](catalog/papers.csv) in GitHub. The CSE entries are listed as **Computer Science Engineering**.
+
+**Scope note:** This project is intended for CSE students, but the current public archive is the full collection: 3,328 papers across 70 department/category folders. The `Computer Science Engineering/` folder contains 244 papers in the current catalog. The archive is public and downloadable worldwide.
+
+The [release page](https://github.com/therealshammz/sharda-lib-scraper/releases) also provides the archive's SHA-256 checksum. The collection is kept out of Git history because of its size.
+
+## Scraper and organizer
+
+Run downloads only from a network that already provides authorized access to the library. This tool does not work around campus restrictions or automate sign-in.
 
 ## Requirements
 
@@ -17,7 +29,7 @@ python3 -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-## Use
+### Install
 
 Start with a preview. The fetch command does not create its output directory or download files unless `--apply` is passed:
 
