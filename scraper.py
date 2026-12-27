@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 Scrape and download all PDFs from a Sharda University DSpace page.
-Usage: python scrape_pdfs.py --url "http://YOUR_SERVER/jspui/handle/123456789/1062"
-       python scrape_pdfs.py --file page.html   # if you saved the HTML locally
+Usage: python sharda_papers.py fetch --url "https://LIBRARY-URL/item/123"
+       python sharda_papers.py fetch --file page.html --base-url "https://LIBRARY-URL/"
 """
 
 import os
@@ -20,16 +20,45 @@ except ImportError as exc:
     raise RuntimeError("Install project dependencies with: pip install -r requirements.txt") from exc
 
 
+def _origin(url: str) -> tuple[str, str, int] | None:
+    try:
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+        if parsed.scheme not in {"http", "https"} or not hostname:
+            return None
+        port = parsed.port
+        if port is None:
+            port = 443 if parsed.scheme == "https" else 80
+    except ValueError:
+        return None
+    return parsed.scheme.casefold(), hostname.casefold(), port
+
+
 def get_pdf_links(html: str, base_url: str) -> list[tuple[str, str]]:
     """Return list of (full_url, filename) tuples for all PDF links."""
     soup = BeautifulSoup(html, "html.parser")
+    try:
+        base = urlsplit(base_url)
+    except ValueError:
+        return []
+    base_origin = _origin(base_url)
+    if base_origin is None or base.username is not None or base.password is not None:
+        return []
     results = []
 
     for a in soup.find_all("a", href=True):
         href = a["href"]
         full_url = urljoin(base_url, href)
-        parsed_url = urlsplit(full_url)
-        if parsed_url.scheme not in {"http", "https"} or not parsed_url.path.lower().endswith(".pdf"):
+        try:
+            parsed_url = urlsplit(full_url)
+        except ValueError:
+            continue
+        if (
+            _origin(full_url) != base_origin
+            or parsed_url.username is not None
+            or parsed_url.password is not None
+            or not parsed_url.path.lower().endswith(".pdf")
+        ):
             continue
 
         decoded_path = unquote(parsed_url.path).replace("\\", "/")
@@ -49,6 +78,17 @@ def get_pdf_links(html: str, base_url: str) -> list[tuple[str, str]]:
 
 
 def download_pdf(session: requests.Session, url: str, dest: Path, retries: int = 3) -> bool:
+    try:
+        parsed_url = urlsplit(url)
+    except ValueError:
+        raise ValueError("Download URL must be an HTTP(S) URL without embedded credentials") from None
+    if (
+        _origin(url) is None
+        or parsed_url.username is not None
+        or parsed_url.password is not None
+    ):
+        raise ValueError("Download URL must be an HTTP(S) URL without embedded credentials")
+
     for attempt in range(1, retries + 1):
         temp_path = None
         try:
@@ -64,6 +104,9 @@ def download_pdf(session: requests.Session, url: str, dest: Path, retries: int =
                 header = bytearray()
                 with session.get(url, stream=True, timeout=30) as response:
                     response.raise_for_status()
+                    if _origin(getattr(response, "url", url)) != _origin(url):
+                        print("  Download rejected (redirected to a different origin)")
+                        return False
                     for chunk in response.iter_content(chunk_size=8192):
                         if chunk:
                             if len(header) < 1024:
@@ -71,12 +114,12 @@ def download_pdf(session: requests.Session, url: str, dest: Path, retries: int =
                             output.write(chunk)
 
                 if b"%PDF-" not in header:
-                    raise ValueError(f"Response from {url} does not look like a PDF")
+                    raise ValueError("Downloaded response does not look like a PDF")
 
             os.replace(temp_path, dest)
             return True
         except requests.RequestException as e:
-            print(f"  Attempt {attempt}/{retries} failed: {e}")
+            print(f"  Attempt {attempt}/{retries} failed ({type(e).__name__})")
             if attempt < retries:
                 time.sleep(2 * attempt)
         finally:
@@ -85,18 +128,21 @@ def download_pdf(session: requests.Session, url: str, dest: Path, retries: int =
     return False
 
 
-def main():
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Download all PDFs from a DSpace page.")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--url", help="Full URL of the DSpace item page")
     group.add_argument("--file", help="Path to locally saved HTML file")
+    parser.add_argument("--base-url", help="Base URL for relative links in a saved HTML file")
     parser.add_argument("--out", default="pdfs", help="Output directory (default: ./pdfs)")
     parser.add_argument("--delay", type=float, default=0.5, help="Delay between downloads in seconds")
     parser.add_argument("--apply", action="store_true", help="Download the previewed PDF files")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.delay < 0:
         parser.error("--delay must be zero or greater")
+    if args.url and args.base_url:
+        parser.error("--base-url can only be used with --file")
 
     out_dir = Path(args.out)
 
@@ -105,20 +151,41 @@ def main():
 
     # --- Get HTML ---
     if args.url:
-        base_url = args.url
-        print(f"Fetching page: {base_url}")
-        resp = session.get(base_url, timeout=30)
-        resp.raise_for_status()
-        html = resp.text
+        try:
+            parsed_url = urlsplit(args.url)
+        except ValueError:
+            parser.error("--url must be a valid HTTP(S) URL")
+        if (
+            _origin(args.url) is None
+            or parsed_url.username is not None
+            or parsed_url.password is not None
+        ):
+            parser.error("--url must be an HTTP(S) URL without embedded credentials")
+        try:
+            response = session.get(args.url, timeout=30)
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            parser.error(f"Could not fetch page ({type(exc).__name__})")
+        if _origin(response.url) != _origin(args.url):
+            parser.error("Page redirected to a different origin")
+        base_url = response.url
+        print(f"Fetched page from {parsed_url.hostname}")
+        html = response.text
     else:
-        base_url = "http://localhost"  # relative links only; adjust if needed
+        base_url = args.base_url or "http://localhost"
+        if args.base_url and (
+            _origin(args.base_url) is None
+            or urlsplit(args.base_url).username is not None
+            or urlsplit(args.base_url).password is not None
+        ):
+            parser.error("--base-url must be an HTTP(S) URL without embedded credentials")
         with open(args.file, encoding="utf-8") as f:
             html = f.read()
-        # Try to detect base URL from HTML
-        match = re.search(r'href="(https?://[^/]+)', html)
-        if match:
-            base_url = match.group(1)
-        print(f"Using base URL: {base_url}")
+        if not args.base_url:
+            match = re.search(r'href="(https?://[^/]+)', html)
+            if match:
+                base_url = match.group(1)
+        print(f"Using base host: {urlsplit(base_url).hostname or 'local file'}")
 
     # --- Extract links ---
     links = get_pdf_links(html, base_url)
@@ -129,7 +196,7 @@ def main():
         return
 
     for i, (url, filename) in enumerate(links, 1):
-        print(f"[{i}/{len(links)}] {filename} <- {url}")
+        print(f"[{i}/{len(links)}] {filename}")
 
     if not args.apply:
         print("\nPreview only. Pass --apply to download these files.")
@@ -149,7 +216,7 @@ def main():
         if download_pdf(session, url, dest):
             ok += 1
         else:
-            print(f"  FAILED: {url}")
+            print("  FAILED: download did not complete")
             fail += 1
 
         time.sleep(args.delay)

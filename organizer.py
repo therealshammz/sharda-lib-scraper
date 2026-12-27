@@ -8,10 +8,9 @@ This script parses flat directories of PDFs using a dual-method approach:
      using `pypdf` to dynamically discover the School and Department names.
      Falls back to a static prefix map if the PDF text is unreadable or non-OCR.
 
-Usage  : python3 organizer.py --src ./pdfs --dst ./organized [--dry-run]
+Usage  : python sharda_papers.py organize --src ./pdfs --dst ./organized [--apply]
 """
 
-import os
 import re
 import logging
 import shutil
@@ -123,7 +122,7 @@ def parse_filename(name: str) -> dict | None:
         duplicate = dup_match.group(1)
 
     # Clean the string for core parsing (strip out year patterns and trailing duplicate flags)
-    clean_stem = re.sub(r"\d{4}-\d{2,4}.*$", "", stem).strip()
+    clean_stem = re.sub(r"\b(?:19|20)\d{2}(?:-\d{2,4})?.*$", "", stem).strip()
     clean_stem = re.sub(r"\(\d+\)\s*$", "", clean_stem).strip()
 
     # Special Case: CSI_061_16908 (or with underscores, e.g. COC_101_31109 SET-B)
@@ -189,6 +188,7 @@ def parse_filename(name: str) -> dict | None:
         title = re.sub(r"\bB\.?Sc\.?\b.*$", "", title, flags=re.IGNORECASE).strip()
         title = re.sub(r"\bTERM-\d+\b.*$", "", title, flags=re.IGNORECASE).strip()
         title = title.strip("-_() ")
+        title = title or None
 
     return {
         "prefix": prefix,
@@ -292,7 +292,7 @@ def build_plan(src: Path, dst: Path) -> list[tuple[Path, Path]]:
 
     pdf_files = sorted(
         path for path in src.iterdir()
-        if path.is_file() and not path.is_symlink() and path.suffix.lower() == ".pdf"
+        if not path.is_symlink() and path.is_file() and path.suffix.lower() == ".pdf"
     )
     plan = []
     planned_destinations = set()
@@ -323,7 +323,7 @@ def build_plan(src: Path, dst: Path) -> list[tuple[Path, Path]]:
 def organize(src: Path, dst: Path, dry_run: bool = True):
     pdf_files = sorted(
         path for path in src.iterdir()
-        if src.is_dir() and path.is_file() and not path.is_symlink() and path.suffix.lower() == ".pdf"
+        if src.is_dir() and not path.is_symlink() and path.is_file() and path.suffix.lower() == ".pdf"
     )
     plan = build_plan(src, dst)
     planned_sources = {source for source, _ in plan}
@@ -355,14 +355,14 @@ def organize(src: Path, dst: Path, dry_run: bool = True):
     print(f"  Skipped (unparsed)     : {len(pdf_files) - len(plan)}")
 
 
-def main():
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Organize Sharda University question papers.")
     parser.add_argument("--src", default="./pdfs", help="Source directory of flat PDFs")
     parser.add_argument("--dst", default="./organized", help="Destination root directory")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true", help="Move files shown in the preview")
     mode.add_argument("--dry-run", action="store_true", help="Preview only (the default)")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     src = Path(args.src).expanduser().resolve()
     dst = Path(args.dst).expanduser().resolve()
